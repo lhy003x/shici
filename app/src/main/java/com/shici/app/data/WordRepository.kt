@@ -213,9 +213,48 @@ class WordRepository(context: Context) {
     }
 
     suspend fun resetProgress() = withContext(Dispatchers.IO) {
-        val all = (1..3).flatMap { wordDao.listByBook(it.toLong(), 9999) }
-        all.forEach { wordDao.update(it.copy(box = 0, nextReviewAt = 0, correctCount = 0, wrongCount = 0, lastReviewAt = 0)) }
+        wordDao.resetAll()
         logDao.clear()
+    }
+
+    /* ---------------- 词库导入 / 删除 ---------------- */
+
+    /** 导入一本词书（联网下载或本地文件），code 用来标记来源，例如 ONLINE_cet4 / CUSTOM_xxx */
+    suspend fun importBook(
+        name: String,
+        desc: String,
+        words: List<ImportedWord>,
+        code: String = "CUSTOM_" + System.currentTimeMillis(),
+    ): Long = withContext(Dispatchers.IO) {
+        val bookId = bookDao.insertAll(listOf(Book(code = code, name = name, desc = desc))).first()
+        // 分批插入，避免一次事务过大
+        words.chunked(500).forEach { chunk ->
+            wordDao.insertAll(
+                chunk.map {
+                    Word(
+                        bookId = bookId,
+                        spelling = it.spelling,
+                        phonetic = it.phonetic,
+                        meaning = it.meaning,
+                        example = it.example,
+                        exampleCn = it.exampleCn,
+                    )
+                }
+            )
+        }
+        bookId
+    }
+
+    /** 只能删除导入的词书（内置三本词书保留） */
+    suspend fun deleteBook(bookId: Long): Boolean = withContext(Dispatchers.IO) {
+        val book = bookDao.byId(bookId) ?: return@withContext false
+        if (!book.code.startsWith("CUSTOM_") && !book.code.startsWith("ONLINE_")) {
+            return@withContext false
+        }
+        logDao.deleteByBook(bookId)
+        wordDao.deleteByBook(bookId)
+        bookDao.delete(bookId)
+        true
     }
 
     fun settings(): Settings = settings

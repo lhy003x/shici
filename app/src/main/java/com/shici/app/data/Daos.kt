@@ -21,6 +21,9 @@ interface BookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(books: List<Book>): List<Long>
 
+    @Query("DELETE FROM book WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query(
         "SELECT b.*, (SELECT COUNT(*) FROM word w WHERE w.bookId = b.id) AS wordCount " +
             "FROM book b ORDER BY b.id"
@@ -93,6 +96,15 @@ interface WordDao {
     @Query("SELECT * FROM word ORDER BY RANDOM() LIMIT :limit")
     suspend fun random(limit: Int): List<Word>
 
+    @Query("DELETE FROM word WHERE bookId = :bookId")
+    suspend fun deleteByBook(bookId: Long)
+
+    @Query(
+        "UPDATE word SET box = 0, nextReviewAt = 0, correctCount = 0, " +
+            "wrongCount = 0, lastReviewAt = 0"
+    )
+    suspend fun resetAll()
+
     /** 今天第一次见到的词（首次复习发生在今天） */
     @Query(
         "SELECT COUNT(*) FROM word WHERE lastReviewAt >= :since " +
@@ -123,4 +135,7 @@ interface LogDao {
 
     @Query("SELECT at FROM review_log ORDER BY at DESC")
     suspend fun allTimestamps(): List<Long>
+
+    @Query("DELETE FROM review_log WHERE wordId IN (SELECT id FROM word WHERE bookId = :bookId)")
+    suspend fun deleteByBook(bookId: Long)
 }

@@ -1,20 +1,25 @@
 package com.shici.app.ui.words
 
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.shici.app.App
 import com.shici.app.R
 import com.shici.app.data.BookWithCount
 import com.shici.app.databinding.FragmentWordsBinding
+import com.shici.app.ui.online.OnlinePacksActivity
+import com.shici.app.widget.WidgetUpdater
 import kotlinx.coroutines.launch
 
 class WordsFragment : Fragment(R.layout.fragment_words) {
@@ -36,6 +41,10 @@ class WordsFragment : Fragment(R.layout.fragment_words) {
 
         b.etSearch.doAfterTextChanged { reload() }
 
+        b.btnOnline.setOnClickListener {
+            startActivity(Intent(requireContext(), OnlinePacksActivity::class.java))
+        }
+
         b.filterGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             filter = when (checkedId) {
@@ -45,11 +54,24 @@ class WordsFragment : Fragment(R.layout.fragment_words) {
             }
             reload()
         }
+    }
 
+    override fun onResume() {
+        super.onResume()
+        refreshBooks()
+    }
+
+    /** 重新读取词书（在线下载 / 删除词书后回到本页时刷新） */
+    private fun refreshBooks() {
+        val b = binding ?: return
         viewLifecycleOwner.lifecycleScope.launch {
             repo.seedIfNeeded()
-            books = repo.books()
-            selectedBook = books.firstOrNull()?.id ?: -1L
+            val fresh = repo.books()
+            books = fresh
+            if (fresh.none { it.id == selectedBook }) {
+                selectedBook = fresh.firstOrNull()?.id ?: -1L
+            }
+            b.bookScroll.visibility = if (fresh.isEmpty()) View.GONE else View.VISIBLE
             buildChips()
             reload()
         }
@@ -70,6 +92,14 @@ class WordsFragment : Fragment(R.layout.fragment_words) {
                     binding?.filterGroup?.check(R.id.btnFilterAll)
                     buildChips()
                     reload()
+                }
+                setOnLongClickListener {
+                    if (book.code.startsWith("ONLINE_") || book.code.startsWith("CUSTOM_")) {
+                        confirmDelete(book)
+                        true
+                    } else {
+                        false
+                    }
                 }
             }
             val active = book.id == selectedBook
@@ -103,7 +133,7 @@ class WordsFragment : Fragment(R.layout.fragment_words) {
                 keyword.isNotEmpty() -> repo.search(keyword)
                 filter == 1 -> repo.hardWords()
                 filter == 2 -> repo.masteredWords()
-                selectedBook > 0 -> repo.wordsOfBook(selectedBook, 999)
+                selectedBook > 0 -> repo.wordsOfBook(selectedBook, 9999)
                 else -> emptyList()
             }
             val target = binding ?: return@launch
@@ -111,6 +141,25 @@ class WordsFragment : Fragment(R.layout.fragment_words) {
             target.tvCount.text = "共 ${list.size} 个词"
             target.tvEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         }
+    }
+
+    private fun confirmDelete(book: BookWithCount) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("删除《${book.name}》？")
+            .setMessage("将移除这本词书的 ${book.wordCount} 个词和它们的复习记录，内置词书不受影响。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val ok = repo.deleteBook(book.id)
+                    if (ok) {
+                        if (selectedBook == book.id) selectedBook = -1L
+                        WidgetUpdater.refresh(requireContext())
+                        Toast.makeText(requireContext(), "已删除《${book.name}》", Toast.LENGTH_SHORT).show()
+                    }
+                    refreshBooks()
+                }
+            }
+            .show()
     }
 
     override fun onDestroyView() {

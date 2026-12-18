@@ -45,12 +45,22 @@
 
 | 类型 | 功能 |
 | --- | --- |
-| 必做 ① | **词库分级管理**：内置四级 / 六级 / 考研三本词书，支持按词书浏览、关键词搜索、生词本与已掌握筛选 |
+| 必做 ① | **词库分级管理**：内置四级 / 六级 / 考研三本词书，支持按词书浏览、关键词搜索、生词本与已掌握筛选；**在线词库**可从项目仓库联网下载 5 个词包（四六级 / 考研 / 雅思 / 托福，共 1.6 万+ 词），下载后写入本地、离线可用 |
 | 必做 ② | **艾宾浩斯复习调度**：三档反馈（忘了 / 模糊 / 认识）→ Leitner 记忆盒 1~7 级 → 自动计算下次复习时间；每日「先复习、再学新词」 |
 | 自选 | **拼写听写模式**：TTS 发音 + 听音拼写 + 写错立即回炉重排；结果会写回复习算法 |
 | 伴生 P1 | **可交互桌面小组件**：4×3 详细版 + 2×2 迷你版，桌面直接评分并刷新 |
 
-已实现：首页今日任务、卡片学习流（翻转 + TTS 发音）、拼写听写、词库浏览与搜索、统计（7 日柱状图 / 正确率 / 连续打卡）、设置（每日新词、演示加速、自动发音、重置进度）。
+已实现：首页今日任务、卡片学习流（翻转 + TTS 发音）、拼写听写、**在线词库**、词库浏览与搜索、统计（7 日柱状图 / 正确率 / 连续打卡）、设置（每日新词、演示加速、自动发音、重置进度）。
+
+### 在线词库是怎么工作的
+
+- 词包托管在项目的 `wordpacks/` 目录：`catalog.json` 是目录，每个词包一个 JSON；
+- App 用 OkHttp 拉取，按顺序尝试 **GitHub Contents API → raw.githubusercontent.com → jsDelivr CDN** 三个镜像（`-PpackMirror=...` 可指定调试镜像）；
+- 目录会缓存在本地，断网时显示上次的目录并提示；词包下载后写入 Room，**之后不联网也能背**；
+- 下载的词书可以在词库页长按标签删除；
+- 需要的权限只有 `INTERNET`，没有任何账号、上报或云端同步。
+
+词库数据整理自开源项目 [qwerty-learner](https://github.com/RealKai42/qwerty-learner)（MIT）的公开词表，已转换为本项目的 JSON 格式。
 
 ---
 
@@ -77,6 +87,7 @@
 
 - **Kotlin** + XML View（ViewBinding）
 - **Room**：`book` / `word` / `review_log` 三张表
+- **OkHttp**：在线词库下载（多镜像容错 + 本地目录缓存）
 - **WorkManager**：每天 00:05 刷新小组件
 - **AppWidget**：`RemoteViews` + 广播回写
 - **Coroutines / Lifecycle**：异步查询与 UI 更新
@@ -110,26 +121,32 @@ app/src/main/java/com/shici/app/
 │   ├── AppDatabase.kt         Room 数据库
 │   ├── Srs.kt                 Leitner 复习算法
 │   ├── Settings.kt            SharedPreferences 设置
-│   └── WordRepository.kt      数据仓库（今日任务、队列、统计）
+│   ├── OnlineWordStore.kt     在线词库：多镜像拉取 + 目录缓存
+│   ├── WordImporter.kt        词包 JSON 解析 / 校验
+│   └── WordRepository.kt      数据仓库（今日任务、队列、导入、统计）
 ├── ui/
 │   ├── MainActivity.kt        底部导航
 │   ├── home/                  今日 / 进度环 / 添加小组件
-│   ├── study/                 卡片学习流（翻转 + 发音 + 评分）
-│   ├── words/                 词库浏览 / 搜索 / 生词本
+│   ├── study/                 卡片学习流（翻转 + 发音 + 评分）与拼写听写
+│   ├── words/                 词库浏览 / 搜索 / 生词本 / 删除词书
+│   ├── online/                在线词库列表与下载
 │   ├── stats/                 统计与图表
 │   ├── settings/              设置
+│   ├── widget/                小组件预览页
 │   └── views/                 RingView 进度环、BarChartView 柱状图
 └── widget/
     ├── WidgetUpdater.kt       渲染小组件、PendingIntent、每日刷新
     └── WidgetProviders.kt     4×3 / 2×2 两个 Provider + Worker
 ```
 
+`wordpacks/`（仓库根目录）：在线词库的目录与 5 个词包（`catalog.json`、`cet4.json`、`cet6.json`、`kaoyan.json`、`ielts.json`、`toefl.json`）。
+
 ---
 
 ## 八、后续计划
 
 - [x] 拼写听写模式（自选功能）
-- [ ] 词库导入（CSV / JSON）
+- [x] 在线词库（联网下载词包，下载后离线可用）
 - [ ] 小组件集合视图（`RemoteViewsService`，桌面可滚动刷词）
 - [ ] 打卡日历热力图
 
